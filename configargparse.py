@@ -1704,6 +1704,9 @@ class ArgumentParser(argparse.ArgumentParser):
         if "=" in arg_string or len(arg_string) < 3:
             return None
         if arg_string[1] not in self.prefix_chars:
+            if not self.allow_abbrev and sys.version_info < (3, 8):
+                # before Python 3.8, allow_abbrev=False also disables bundles
+                return None
             # All but the final short option must be flags. Once an option
             # takes a value, any remaining characters are that value.
             for index, char in enumerate(arg_string[1:], 1):

@@ -58,7 +58,7 @@ class TestBundledShortOptions(unittest.TestCase):
             ["-vo=", "run"],
             ["-v", "-o", "run", "run"],
         ):
-            # before Python 3.11, argparse keeps the '=' in an attached value
+            # older argparse versions keep the '=' in an attached value
             # (eg. '-vo=run' gives '=run'), so compare with plain argparse
             plain_parser = argparse.ArgumentParser()
             plain_parser.add_argument("-v", action="count", default=0)
@@ -98,20 +98,32 @@ class TestBundledShortOptions(unittest.TestCase):
                 )
 
     def test_bundles_with_custom_prefix(self):
-        # before Python 3.8, allow_abbrev=False also disables short flag bundles
-        for allow_abbrev in (True, False) if sys.version_info >= (3, 8) else (True,):
+        for allow_abbrev in (True, False):
             for source, kwargs in SETTING_SOURCES.items():
                 with self.subTest(allow_abbrev=allow_abbrev, source=source):
                     parser = make_parser(prefix="+", allow_abbrev=allow_abbrev)
                     parser.add_argument("+o", dest="output")
                     parser.add_subparsers(dest="command").add_parser("run")
 
-                    args = parser.parse_args(["+vo", "run", "run"], **kwargs)
-
-                    self.assertEqual(
-                        vars(args),
-                        dict(setting="configured", v=1, output="run", command="run"),
-                    )
+                    if allow_abbrev or sys.version_info >= (3, 8):
+                        args = parser.parse_args(["+vo", "run", "run"], **kwargs)
+                        self.assertEqual(
+                            vars(args),
+                            dict(
+                                setting="configured", v=1, output="run", command="run"
+                            ),
+                        )
+                    else:
+                        # before Python 3.8, allow_abbrev=False also disables
+                        # short flag bundles, so argparse leaves '+vo' unknown
+                        args, unknown = parser.parse_known_args(
+                            ["+vo", "run"], **kwargs
+                        )
+                        self.assertEqual(
+                            vars(args),
+                            dict(setting="configured", v=0, output=None, command="run"),
+                        )
+                        self.assertEqual(unknown, ["+vo"])
 
     def test_bundle_of_flags_does_not_consume_subcommand(self):
         parser = make_parser()
