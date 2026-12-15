@@ -2786,6 +2786,22 @@ class ArgumentParser(argparse.ArgumentParser):
                 _action_takes_a_list_of_values(action)
             )
 
+            if (
+                isinstance(action, getattr(argparse, "_ExtendAction", ()))
+                and isinstance(action.nargs, int)
+                and action.nargs > 1
+                and all(not isinstance(item, list) for item in value)
+            ):
+                if len(value) % action.nargs:
+                    self._report_error(
+                        "%s expected groups of %d values" % (key, action.nargs)
+                    )
+                    return []
+                value = [
+                    value[start : start + action.nargs]
+                    for start in range(0, len(value), action.nargs)
+                ]
+
             # the list elements that go on the command line as args of their own,
             # after command_line_key, rather than as command_line_key=element
             separate_value_args = []

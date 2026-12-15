@@ -3588,6 +3588,57 @@ class TestTomlConfigParser(unittest.TestCase):
                 parser.serialize(items)
 
 
+@unittest.skipUnless(hasattr(argparse, "_ExtendAction"), "extend requires Python 3.8")
+class TestExtendConfigArgs(TestCase):
+    def setUp(self):
+        self.initParser()
+        self.add_arg("--items", action="extend", nargs=2, type=int, env_var="ITEMS")
+
+    def test_flat_config_values_match_explicit_groups(self):
+        for config in ("items=[1,-2,3,4]", "items=[[1,-2],[3,4]]"):
+            with self.subTest(config=config):
+                args = self.parser.parse_args(
+                    [], config_file_contents=config, env_vars={}
+                )
+                self.assertEqual(args.items, [1, -2, 3, 4])
+
+    def test_flat_environment_values_match_explicit_groups(self):
+        args = self.parser.parse_args([], env_vars={"ITEMS": "[1,-2,3,4]"})
+        self.assertEqual(args.items, [1, -2, 3, 4])
+
+    def test_incomplete_extend_group_cannot_consume_positional_arguments(self):
+        self.add_arg("remainder", nargs="*")
+        self.assertParseArgsRaises(
+            "expected groups of 2 values",
+            args=["5"],
+            config_file_contents="items=[1,2,3]",
+            env_vars={},
+        )
+
+        with mock.patch.object(self.parser, "error") as error:
+            args = self.parser.parse_args(
+                ["5"], config_file_contents="items=[1,2,3]", env_vars={}
+            )
+        error.assert_called_once_with("items expected groups of 2 values")
+        self.assertIsNone(args.items)
+        self.assertEqual(args.remainder, ["5"])
+
+    def test_write_config_file_preserves_multiple_extend_invocations(self):
+        args = self.parser.parse_args(
+            ["--items", "1", "-2", "--items", "3", "4"], env_vars={}
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "settings.ini")
+            self.parser.write_config_file(args, [path], exit_after=False)
+            with open(path) as stream:
+                restored = self.parser.parse_args(
+                    [], config_file_contents=stream.read(), env_vars={}
+                )
+
+        self.assertEqual(restored.items, [1, -2, 3, 4])
+
+
 class TestIniConfigParserSerialize(unittest.TestCase):
     def test_serialize_basic(self):
         parser = configargparse.IniConfigParser(["section"], False)
