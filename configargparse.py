@@ -2794,7 +2794,8 @@ class ArgumentParser(argparse.ArgumentParser):
             ):
                 if len(value) % action.nargs:
                     self._report_error(
-                        "%s expected groups of %d values" % (key, action.nargs)
+                        "%s expected groups of %d values, got %d"
+                        % (key, action.nargs, len(value))
                     )
                     return []
                 value = [

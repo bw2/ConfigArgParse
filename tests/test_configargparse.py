@@ -3619,7 +3619,7 @@ class TestExtendConfigArgs(TestCase):
             args = self.parser.parse_args(
                 ["5"], config_file_contents="items=[1,2,3]", env_vars={}
             )
-        error.assert_called_once_with("items expected groups of 2 values")
+        error.assert_called_once_with("items expected groups of 2 values, got 3")
         self.assertIsNone(args.items)
         self.assertEqual(args.remainder, ["5"])
 
