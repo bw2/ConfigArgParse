@@ -2803,22 +2803,24 @@ class ArgumentParser(argparse.ArgumentParser):
                     for start in range(0, len(value), action.nargs)
                 ]
 
-            # the list elements that go on the command line as args of their own,
-            # after command_line_key, rather than as command_line_key=element
-            separate_value_args = []
+            # the groups of list elements that go on the command line as args of
+            # their own, each group after a command_line_key of its own, rather
+            # than as command_line_key=element
+            separate_value_groups = []
             if action is None or isinstance(action, argparse._AppendAction):
                 for list_elem in value:
                     if accepts_list_and_has_nargs and isinstance(list_elem, list):
                         sub_elems = [str(sub_elem) for sub_elem in list_elem]
                         args.append(command_line_key)
                         args += sub_elems
-                        separate_value_args += sub_elems
+                        separate_value_groups.append(sub_elems)
                     else:
                         args.append("%s=%s" % (command_line_key, str(list_elem)))
             elif accepts_list_and_has_nargs:
-                separate_value_args = [str(list_elem) for list_elem in value]
+                sub_elems = [str(list_elem) for list_elem in value]
                 args.append(command_line_key)
-                args += separate_value_args
+                args += sub_elems
+                separate_value_groups.append(sub_elems)
             else:
                 self._report_error(
                     (
@@ -2836,26 +2838,21 @@ class ArgumentParser(argparse.ArgumentParser):
             # line options after it into positional args and hides them from
             # the checks that let them override config file and env var values.
             # The error doesn't show the element, since it may be a secret.
-            for arg in separate_value_args:
-                problem = self._describe_why_argparse_wont_read_arg_as_a_value(arg)
-                if problem:
-                    self._report_error("%s can't have %s" % (key, problem))
-                    return []
-            # Check each fixed-size group before mixing it with the command
-            # line. Otherwise argparse can take a positional as a missing
-            # value or treat an extra value as a positional.
-            if accepts_list_and_has_nargs and isinstance(action.nargs, int):
-                if isinstance(action, argparse._AppendAction):
-                    groups = (item for item in value if isinstance(item, list))
-                else:
-                    groups = [value]
-                for group in groups:
-                    if len(group) != action.nargs:
-                        self._report_error(
-                            "wrong number of values for %s: expected %d, got %d"
-                            % (key, action.nargs, len(group))
-                        )
+            for group in separate_value_groups:
+                for arg in group:
+                    problem = self._describe_why_argparse_wont_read_arg_as_a_value(arg)
+                    if problem:
+                        self._report_error("%s can't have %s" % (key, problem))
                         return []
+                # argparse would take a positional arg after a group that's too
+                # short as one more of its values, and read the extra values of
+                # one that's too long as positional args
+                if isinstance(action.nargs, int) and len(group) != action.nargs:
+                    self._report_error(
+                        "%s expected %d values, got %d"
+                        % (key, action.nargs, len(group))
+                    )
+                    return []
         elif isinstance(value, str):
             args.append("%s=%s" % (command_line_key, value))
         else:

@@ -628,9 +628,12 @@ class TestBasicUseCases(TestCase):
         for action in actions:
             for nargs, group in ((2, ["a"]), (1, ["a", "b"])):
                 value = json.dumps(group if action == "store" else [group])
-                for settings in (
-                    {"config_file_contents": "columns=" + value, "env_vars": {}},
-                    {"env_vars": {"COLUMNS_LIST": value}},
+                for key, settings in (
+                    (
+                        "columns",
+                        {"config_file_contents": "columns=" + value, "env_vars": {}},
+                    ),
+                    ("COLUMNS_LIST", {"env_vars": {"COLUMNS_LIST": value}}),
                 ):
                     with self.subTest(action=action, nargs=nargs, settings=settings):
                         parser = configargparse.ArgumentParser()
@@ -643,9 +646,23 @@ class TestBasicUseCases(TestCase):
                         parser.add_argument("files", nargs=argparse.REMAINDER)
                         with mock.patch.object(parser, "error") as error:
                             args = parser.parse_args(["input.csv"], **settings)
-                        error.assert_called_once()
+                        error.assert_called_once_with(
+                            "%s expected %d values, got %d" % (key, nargs, len(group))
+                        )
                         self.assertIsNone(args.columns)
                         self.assertEqual(args.files, ["input.csv"])
+
+    def test_fixed_size_list_does_not_take_a_subcommand(self):
+        parser = configargparse.ArgumentParser()
+        parser.add_argument("--columns", nargs=2)
+        parser.add_subparsers(dest="command").add_parser("run")
+        with mock.patch.object(parser, "error") as error:
+            args = parser.parse_args(
+                ["run"], config_file_contents="columns=[name]", env_vars={}
+            )
+        error.assert_called_once_with("columns expected 2 values, got 1")
+        self.assertIsNone(args.columns)
+        self.assertEqual(args.command, "run")
 
     def testFormatValuesListsAPositionalDefaultOnlyWhenItWasntGiven(self):
         self.initParser()
