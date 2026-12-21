@@ -621,6 +621,32 @@ class TestBasicUseCases(TestCase):
         self.assertEqual(ns.x, ["c"])
         self.assertEqual(ns.y, [["a"], ["b"]])
 
+    def test_fixed_size_lists_do_not_take_or_add_positional_arguments(self):
+        actions = ["store", "append"]
+        if hasattr(argparse, "_ExtendAction"):
+            actions.append("extend")
+        for action in actions:
+            for nargs, group in ((2, ["a"]), (1, ["a", "b"])):
+                value = json.dumps(group if action == "store" else [group])
+                for settings in (
+                    {"config_file_contents": "columns=" + value, "env_vars": {}},
+                    {"env_vars": {"COLUMNS_LIST": value}},
+                ):
+                    with self.subTest(action=action, nargs=nargs, settings=settings):
+                        parser = configargparse.ArgumentParser()
+                        parser.add_argument(
+                            "--columns",
+                            action=action,
+                            nargs=nargs,
+                            env_var="COLUMNS_LIST",
+                        )
+                        parser.add_argument("files", nargs=argparse.REMAINDER)
+                        with mock.patch.object(parser, "error") as error:
+                            args = parser.parse_args(["input.csv"], **settings)
+                        error.assert_called_once()
+                        self.assertIsNone(args.columns)
+                        self.assertEqual(args.files, ["input.csv"])
+
     def testFormatValuesListsAPositionalDefaultOnlyWhenItWasntGiven(self):
         self.initParser()
         self.add_arg("--genome", default="hg19")

@@ -2841,6 +2841,21 @@ class ArgumentParser(argparse.ArgumentParser):
                 if problem:
                     self._report_error("%s can't have %s" % (key, problem))
                     return []
+            # Check each fixed-size group before mixing it with the command
+            # line. Otherwise argparse can take a positional as a missing
+            # value or treat an extra value as a positional.
+            if accepts_list_and_has_nargs and isinstance(action.nargs, int):
+                if isinstance(action, argparse._AppendAction):
+                    groups = (item for item in value if isinstance(item, list))
+                else:
+                    groups = [value]
+                for group in groups:
+                    if len(group) != action.nargs:
+                        self._report_error(
+                            "wrong number of values for %s: expected %d, got %d"
+                            % (key, action.nargs, len(group))
+                        )
+                        return []
         elif isinstance(value, str):
             args.append("%s=%s" % (command_line_key, value))
         else:
