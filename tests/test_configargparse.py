@@ -2612,6 +2612,25 @@ class TestMisc(TestCase):
         self.assertEqual(written_contents, "size = [640, 480]\n")
         self.assertEqual(value_read_back, [640, 480])
 
+    def testWriteOutConfigFileArg_OmitsDefaultsOfTheWrongSize(self):
+        for default in (0, [0], (1, 2, 3)):
+            with self.subTest(default=default):
+                written, parsed, _ = (
+                    self.write_config_file_with_the_write_out_arg_and_read_it_back(
+                        "--size", {"nargs": 2, "type": int, "default": default}, []
+                    )
+                )
+                self.assertEqual(parsed, default)
+                self.assertEqual(written, "")
+
+        _, parsed, restored = (
+            self.write_config_file_with_the_write_out_arg_and_read_it_back(
+                "--size", {"nargs": 2, "type": int, "default": 0}, ["--size", "3", "4"]
+            )
+        )
+        self.assertEqual(parsed, [3, 4])
+        self.assertEqual(restored, parsed)
+
     def testWriteOutConfigFileArg_WritesADefaultOnlyWhereItReadsBack(self):
         """Read back without a default, the option gets that default anyway."""
         # a string default that type= converts is written as that string

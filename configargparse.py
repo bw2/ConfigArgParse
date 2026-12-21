@@ -2696,6 +2696,18 @@ class ArgumentParser(argparse.ArgumentParser):
                 value = self._replace_parsed_values_with_the_strings_they_came_from(
                     action, value
                 )
+                # argparse accepts defaults that aren't valid argument groups,
+                # e.g. a sentinel 0 for --size WIDTH HEIGHT. Leave them implicit
+                # so the parser can use the same default on the next run.
+                if (
+                    source == _DEFAULTS_SOURCE_KEY
+                    and isinstance(action, argparse._StoreAction)
+                    and isinstance(action.nargs, int)
+                    and action.nargs > 0
+                ):
+                    count = len(value) if isinstance(value, (tuple, list)) else 1
+                    if count != action.nargs:
+                        continue
                 if source == _DEFAULTS_SOURCE_KEY and not (
                     _default_can_be_written_so_it_reads_back(value)
                 ):
