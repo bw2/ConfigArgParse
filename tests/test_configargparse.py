@@ -240,6 +240,54 @@ class TestBasicUseCases(TestCase):
     def setUp(self):
         self.initParser(args_for_setting_config_path=[])
 
+    def testConfigFileWithUtf8ByteOrderMark(self):
+        # Some editors save UTF-8 files with a BOM. Read as part of the first
+        # line it becomes part of the first key, which then matches no
+        # argument, so the whole file fails with "unrecognized arguments".
+        config_file_path = self.make_temp_file_holding_contents(
+            "\ufefffoo = 1\ngreeting = hello\n"
+        )
+        self.initParser(default_config_files=[config_file_path])
+        self.add_arg("--foo")
+        self.add_arg("--greeting")
+
+        ns = self.parser.parse_args([])
+        self.assertEqual(ns.foo, "1")
+        self.assertEqual(ns.greeting, "hello")
+
+    def testUserConfigFileWithUtf8ByteOrderMark(self):
+        config_file_path = self.make_temp_file_holding_contents("\ufefffoo = 2\n")
+        parser = configargparse.ArgParser()
+        parser.add("-c", is_config_file=True)
+        parser.add("--foo")
+
+        ns = parser.parse_args(["-c", config_file_path])
+        self.assertEqual(ns.foo, "2")
+
+    def testByteOrderMarkKeepsTheStreamNameForParserErrors(self):
+        # a ConfigFileParser names the file in its error messages from
+        # stream.name, which a replacement stream must keep
+        class NamingParser(configargparse.ConfigFileParser):
+            def get_syntax_description(self):
+                return "A parser that names the file in its errors."
+
+            def parse(self, stream):
+                raise configargparse.ConfigFileParserException(
+                    "bad config in %r" % (stream.name,)
+                )
+
+        config_file_path = self.make_temp_file_holding_contents("\ufefffoo = 1\n")
+        parser = configargparse.ArgParser(
+            default_config_files=[config_file_path],
+            config_file_parser_class=NamingParser,
+        )
+        parser.add("--foo")
+
+        stderr = StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit):
+            parser.parse_args([])
+        self.assertIn("bad config in %r" % (config_file_path,), stderr.getvalue())
+
     def testBasicCase1(self):
         ## Test command line and config file values
         self.add_arg("filenames", nargs="+", help="positional arg")
