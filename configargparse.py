@@ -2119,7 +2119,9 @@ class ArgumentParser(argparse.ArgumentParser):
         try:
             for stream, source_label in reversed(config_streams):
                 try:
-                    config_items = self._config_file_parser.parse(stream)
+                    config_items = self._config_file_parser.parse(
+                        _stream_without_byte_order_mark(stream)
+                    )
                 except ConfigFileParserException as e:
                     self._report_error(str(e))
                     # a program can override exit(), so _report_error() may
@@ -3434,6 +3436,42 @@ def _parse_number_of_times_to_give_a_count_flag(value):
     except ValueError:
         return None
     return number_of_times if number_of_times >= 0 else None
+
+
+def _stream_without_byte_order_mark(stream):
+    """Return a stream without a leading UTF-8 byte order mark.
+
+    Some editors save UTF-8 files with a BOM. Read as part of the first line it
+    becomes part of the first key, which then matches no argument, so the file
+    fails with "unrecognized arguments" naming its first key.
+
+    Args:
+        stream: an open text config file stream.
+
+    Returns:
+        The same stream, rewound, when it starts with anything else. Otherwise a
+        copy of its contents without the BOM, keeping the stream's ``name``, which
+        a ConfigFileParser uses to name the file in its error messages.
+    """
+    try:
+        position = stream.tell()
+        head = stream.read(1)
+    except (AttributeError, OSError, ValueError):
+        return stream
+    if head == "\ufeff":
+        contents = stream.read()
+    else:
+        try:
+            stream.seek(position)
+            return stream
+        except (AttributeError, OSError, ValueError):
+            # a stream that cannot go back: hand on what was read, then the rest
+            contents = head + stream.read()
+    replacement = StringIO(contents)
+    name = getattr(stream, "name", None)
+    if name is not None:
+        replacement.name = name
+    return replacement
 
 
 def _close_config_streams(streams_and_source_labels):
