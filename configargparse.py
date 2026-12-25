@@ -3462,11 +3462,39 @@ def _parse_bracketed_list_value(value):
     if not (value.startswith("[") and value.endswith("]")):
         return value
     try:
-        return json.loads(value)
+        elements = json.loads(value)
+        elements_as_written = json.loads(value, parse_float=str)
     except Exception:
         # for backward compatibility with the legacy format (eg. [a, b, c]
         # instead of proper json ["a", "b", "c"])
         return [elem.strip() for elem in value[1:-1].split(",")]
+    return [
+        _keep_float_as_written_if_str_would_change_it(element, element_as_written)
+        for element, element_as_written in zip(elements, elements_as_written)
+    ]
+
+
+def _keep_float_as_written_if_str_would_change_it(element, element_as_written):
+    """Keep the text of a list element such as 3.10, whose float is 3.1.
+
+    The elements are passed to argparse as strings, so the option would
+    otherwise get "3.1".
+
+    Args:
+        element: a list element as json.loads() reads it.
+        element_as_written: the same element, with a float left as its text.
+
+    Returns:
+        object: the text if it's a float that str() would write differently,
+        otherwise the element
+    """
+    if not isinstance(element, float) or str(element) == element_as_written:
+        return element
+    if re.match(r"-.*[eE]", str(element_as_written)):
+        # before Python 3.14, argparse reads "-1e5" as an option, but not
+        # "-100000.0"
+        return element
+    return element_as_written
 
 
 def _default_can_be_written_so_it_reads_back(value):

@@ -1300,6 +1300,37 @@ class TestBasicUseCases(TestCase):
         self.assertEqual(ns.arg6, "[value6.1, value6.2, value6.3]")
         self.assertEqual(ns.arg7, ["value7.1", "value7.2", "value7.3"])
 
+    def testDecimalsInListsAreKeptAsWritten(self):
+        """[3.9, 3.10] used to give "3.9" and "3.1"."""
+        for value, expected in (
+            ("[3.9, 3.10]", ["3.9", "3.10"]),
+            ('["3.10", 3.20, 7]', ["3.10", "3.20", "7"]),
+            ("[1e5, 0.00001]", ["1e5", "0.00001"]),
+            ("[-1.50]", ["-1.50"]),
+        ):
+            for add_arg_kwargs in ({"nargs": "+"}, {"action": "append"}):
+                for source, parse_kwargs in (
+                    ("env var", {"env_vars": {"VERSIONS": value}}),
+                    ("config", {"config_file_contents": "versions = " + value}),
+                ):
+                    with self.subTest(value=value, source=source, **add_arg_kwargs):
+                        self.initParser()
+                        self.add_arg("--versions", env_var="VERSIONS", **add_arg_kwargs)
+                        ns = self.parse("", **parse_kwargs)
+                        self.assertEqual(ns.versions, expected)
+
+    def testFloatsInListsStillReachTheirType(self):
+        self.initParser()
+        self.add_arg("--rates", nargs="+", type=float)
+        # before Python 3.14, argparse reads "-1e5" as an option
+        ns = self.parse("", config_file_contents="rates = [0.10, 1e-3, -1e5, 2]")
+        self.assertEqual(ns.rates, [0.1, 0.001, -100000.0, 2.0])
+
+        self.initParser()
+        self.add_arg("--rows", nargs="+", type=json.loads)
+        ns = self.parse("", config_file_contents="rows = [[0.10, 1e-3], [2]]")
+        self.assertEqual(ns.rows, [[0.1, 0.001], [2]])
+
     def testPositionalAndEnvVarLists(self):
         self.initParser()
         self.add_arg("a")
@@ -3155,6 +3186,13 @@ class TestConfigFileParsers(TestCase):
                 self.assertEqual(
                     parser.parse(StringIO(rendered, newline=None)), {"files": values}
                 )
+
+    def testDefaultConfigFileParser_DecimalsInListRoundtrip(self):
+        parser = configargparse.DefaultConfigFileParser()
+        items = parser.parse(StringIO("versions = [3.9, 3.10]"))
+        rendered = parser.serialize(items)
+        self.assertEqual(rendered, 'versions = [3.9, "3.10"]\n')
+        self.assertEqual(parser.parse(StringIO(rendered)), items)
 
     def testDefaultConfigFileParser_ListWritesNonAsciiTextAsIs(self):
         # config files are meant to be edited by hand, so non-ASCII text must be
