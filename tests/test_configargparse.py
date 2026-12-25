@@ -2603,6 +2603,24 @@ class TestMisc(TestCase):
             OrderedDict([("settings", "{'b': 2}")]),
         )
 
+    def testWriteOutConfigFileArg_PreservesInputsOfScalarConverters(self):
+        def hex_number(text):
+            return int(text, 16)
+
+        for converter, kwargs, args, env_vars in (
+            (hex_number, {}, ["--value", "ff"], {}),
+            (hex_number, {"nargs": 2}, ["--value", "a", "ff"], {}),
+            (lambda s: float(s) * 60, {"env_var": "MINUTES"}, [], {"MINUTES": "2.5"}),
+            (lambda s: "data/" + s, {"default": "sample"}, [], {}),
+        ):
+            with self.subTest(args=args, kwargs=kwargs):
+                _, parsed, restored = (
+                    self.write_config_file_with_the_write_out_arg_and_read_it_back(
+                        "--value", dict(type=converter, **kwargs), args, env_vars
+                    )
+                )
+                self.assertEqual(restored, parsed)
+
     def testWriteOutConfigFileArg_TupleDefaultOfAMultiValueOptionReadsBack(self):
         written_contents, _, value_read_back = (
             self.write_config_file_with_the_write_out_arg_and_read_it_back(

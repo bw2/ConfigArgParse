@@ -2583,9 +2583,10 @@ class ArgumentParser(argparse.ArgumentParser):
     def _replace_parsed_values_with_the_strings_they_came_from(self, action, value):
         """Put back the string a value came from where str() can't stand in for it.
 
-        Only a value other than a str, int, float, bool or Enum (eg. a dict
-        from type=json.loads, or a list from a type= callable that splits its
-        string) is replaced, and only when it is the very object argparse made
+        A custom type= can change even a simple value (eg. reading 'ff' as
+        the integer 255), so keep its input too. Built-in str, int, float and
+        bool conversions keep their usual output types, and Enum members are
+        handled separately. Only replace the very object argparse made
         for this action from a string in the last parse: a command line or env
         var value, or a string default or const. So a value set any other way,
         such as a default that isn't a string, is kept.
@@ -2597,7 +2598,10 @@ class ArgumentParser(argparse.ArgumentParser):
         Returns:
             object: the value, with each such value or list element replaced
         """
-        if not isinstance(value, (str, int, float, enum.Enum)):
+        if not isinstance(value, enum.Enum) and (
+            not isinstance(value, (str, int, float))
+            or action.type not in (None, str, int, float, bool)
+        ):
             for (
                 parsed_action,
                 parsed_value,
