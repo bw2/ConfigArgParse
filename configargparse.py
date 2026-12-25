@@ -645,14 +645,16 @@ class YAMLConfigFileParser(ConfigFileParser):
 # - https://stackoverflow.com/questions/11859442/how-to-match-string-in-quotes-using-regex
 # - and https://stackoverflow.com/a/41005190
 
-_QUOTED_STR_REGEX = re.compile(r"(^\"(?:\\.|[^\"\\])*\"$)|" r"(^\'(?:\\.|[^\'\\])*\'$)")
+_QUOTED_STR_REGEX = re.compile(
+    r'(\A"(?:\\[^\r\n]|[^"\\\r\n])*"\Z)|' r"(\A'(?:\\[^\r\n]|[^'\\\r\n])*'\Z)"
+)
 
 _TRIPLE_QUOTED_STR_REGEX = re.compile(
-    r"(^\"\"\"(\s+)?(([^\"]|\"([^\"]|\"[^\"]))*(\"\"?)?)?(\s+)?(?:\\.|[^\"\\])?\"\"\"$)|"
+    r'(\A"""(?:\\.|[^"\\]|""?(?:\\.|[^"\\]))*"""\Z)|'
     # Unescaped quotes at the end of a string generates
     # "SyntaxError: EOL while scanning string literal",
     # so we don't account for those kind of strings as quoted.
-    r"(^\'\'\'(\s+)?(([^\']|\'([^\']|\'[^\']))*(\'\'?)?)?(\s+)?(?:\\.|[^\'\\])?\'\'\'$)",
+    r"(\A'''(?:\\.|[^'\\]|''?(?:\\.|[^'\\]))*'''\Z)",
     flags=re.DOTALL,
 )
 

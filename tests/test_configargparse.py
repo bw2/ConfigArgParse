@@ -3792,6 +3792,157 @@ class TestIniConfigParserSerialize(unittest.TestCase):
                     self.assertEqual(parser.parse(StringIO(contents)), {"key": value})
 
 
+class TestQuotedStringsAndIniParsing(unittest.TestCase):
+    def test_is_quoted_and_unquote_str_reject_invalid_quoted_strings(self):
+        invalid_cases = (
+            # single- and double-quoted Python strings cannot contain raw line breaks
+            '"line 1\nline 2"',
+            "'line 1\nline 2'",
+            '"line 1\rline 2"',
+            "'line 1\rline 2'",
+            '"line 1\r\nline 2"',
+            "'line 1\r\nline 2'",
+            # trailing newline after closing quote is outside the quotes
+            '"hello"\n',
+            "'hello'\n",
+            '"""hello"""\n',
+            "'''hello'''\n",
+            # unescaped quote(s) or trailing odd backslash before closing triple quotes
+            '"""a\\"""',
+            "'''a\\'''",
+            '"""a\\\\\\"""',
+            '"""a""""',
+            "'''a''''",
+            '"""a"""""',
+            '"""a\\\\""""',
+        )
+        for text in invalid_cases:
+            for triple in (True, False):
+                with self.subTest(text=text, triple=triple):
+                    self.assertFalse(configargparse.is_quoted(text, triple=triple))
+                    self.assertEqual(
+                        configargparse.unquote_str(text, triple=triple), text
+                    )
+
+    def test_is_quoted_and_unquote_str_keep_valid_quoted_strings(self):
+        valid_single_line = (
+            ('""', ""),
+            ("''", ""),
+            ('"hello"', "hello"),
+            ("'hello'", "hello"),
+            ('"a\\"b"', 'a"b'),
+            ("'a\\'b'", "a'b"),
+            ('"a\\nb"', "a\nb"),
+        )
+        for text, expected in valid_single_line:
+            for triple in (True, False):
+                with self.subTest(text=text, triple=triple):
+                    self.assertTrue(configargparse.is_quoted(text, triple=triple))
+                    self.assertEqual(
+                        configargparse.unquote_str(text, triple=triple), expected
+                    )
+
+        valid_triple = (
+            ('""""""', ""),
+            ("''''''", ""),
+            ('"""hello"""', "hello"),
+            ("'''hello'''", "hello"),
+            ('"""line 1\nline 2"""', "line 1\nline 2"),
+            ("'''line 1\nline 2'''", "line 1\nline 2"),
+            ('"""a "b" ""c"" d"""', 'a "b" ""c"" d'),
+            ("'''a 'b' ''c'' d'''", "a 'b' ''c'' d"),
+            ('"""a\\\\"""', "a\\"),
+            ("'''a\\\\'''", "a\\"),
+            ('"""a\\"\\""""', 'a""'),
+            ('"""a""\\""""', 'a"""'),
+            ('"""a\\"\\"\\"b"""', 'a"""b'),
+        )
+        for text, expected in valid_triple:
+            with self.subTest(text=text):
+                self.assertTrue(configargparse.is_quoted(text, triple=True))
+                self.assertEqual(
+                    configargparse.unquote_str(text, triple=True), expected
+                )
+
+    def test_ini_parse_multiline_values_with_outer_quotes(self):
+        for quote in ('"', "'"):
+            for contents in (
+                "[section]\nkey =\n    {q}line 1\n    line 2{q}\n".format(q=quote),
+                "[section]\nkey = {q}line 1\n    line 2{q}\n".format(q=quote),
+            ):
+                with self.subTest(quote=quote, contents=contents):
+                    plain_parser = configargparse.IniConfigParser(["section"], False)
+                    self.assertEqual(
+                        plain_parser.parse(StringIO(contents)),
+                        OrderedDict([("key", "{q}line 1\nline 2{q}".format(q=quote))]),
+                    )
+
+                    list_parser = configargparse.IniConfigParser(["section"], True)
+                    self.assertEqual(
+                        list_parser.parse(StringIO(contents)),
+                        OrderedDict(
+                            [
+                                (
+                                    "key",
+                                    [
+                                        "{q}line 1".format(q=quote),
+                                        "line 2{q}".format(q=quote),
+                                    ],
+                                )
+                            ]
+                        ),
+                    )
+
+    def test_ini_parse_invalid_triple_quoted_endings_as_literal_strings(self):
+        for value in ('"""a\\"""', "'''a\\'''", '"""a""""', "'''a''''"):
+            contents = "[section]\nkey = {}\n".format(value)
+            for split_ml_text_to_list in (False, True):
+                with self.subTest(value=value, split=split_ml_text_to_list):
+                    parser = configargparse.IniConfigParser(
+                        ["section"], split_ml_text_to_list
+                    )
+                    self.assertEqual(
+                        parser.parse(StringIO(contents)),
+                        OrderedDict([("key", value)]),
+                    )
+
+    def test_ini_roundtrip_for_values_near_quote_boundaries(self):
+        for split_ml_text_to_list in (False, True):
+            parser = configargparse.IniConfigParser(["section"], split_ml_text_to_list)
+            for value in (
+                '"line 1\nline 2"',
+                "'line 1\nline 2'",
+                '"""a\\"""',
+                '"""a""""',
+                ['"first', 'second"'],
+                ["'first", "second'"],
+                ['"""first', 'second"""'],
+                ['"""first', 'second\\"""'],
+            ):
+                with self.subTest(split=split_ml_text_to_list, value=value):
+                    contents = parser.serialize({"key": value})
+                    self.assertEqual(parser.parse(StringIO(contents)), {"key": value})
+
+    def test_argument_parser_with_ini_multiline_outer_quotes(self):
+        plain_parser = configargparse.ArgumentParser(
+            config_file_parser_class=configargparse.IniConfigParser(["section"], False)
+        )
+        plain_parser.add_argument("--text")
+        ns = plain_parser.parse_args(
+            [], config_file_contents='[section]\ntext =\n    "line 1\n    line 2"\n'
+        )
+        self.assertEqual(ns.text, '"line 1\nline 2"')
+
+        list_parser = configargparse.ArgumentParser(
+            config_file_parser_class=configargparse.IniConfigParser(["section"], True)
+        )
+        list_parser.add_argument("--items", action="append")
+        ns = list_parser.parse_args(
+            [], config_file_contents="[section]\nitems =\n    'first\n    second'\n"
+        )
+        self.assertEqual(ns.items, ["'first", "second'"])
+
+
 class TestCompositeConfigParser(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
