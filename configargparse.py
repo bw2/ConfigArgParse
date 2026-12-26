@@ -2235,15 +2235,18 @@ class ArgumentParser(argparse.ArgumentParser):
             cares_about_default_value = (
                 not action.is_positional_arg or action.nargs in [OPTIONAL, ZERO_OR_MORE]
             )
+            # Only scan the command line for actions that could have a default
+            # to record. An option like --output with nargs="?" can be present
+            # without having been given a value.
             if (
-                already_on_command_line(
-                    args, action.option_strings, self.prefix_chars, parser=self
-                )
-                or action in self._actions_given_values
+                action in self._actions_given_values
                 or not cares_about_default_value
                 or action.default is None
-                or action.default == SUPPRESS
                 or isinstance(action, ACTION_TYPES_THAT_DONT_NEED_A_VALUE)
+                or already_on_command_line(
+                    args, action.option_strings, self.prefix_chars, parser=self
+                )
+                or action.default == SUPPRESS
             ):
                 continue
             else:
