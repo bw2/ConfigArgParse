@@ -664,6 +664,28 @@ class TestBasicUseCases(TestCase):
         self.assertIsNone(args.columns)
         self.assertEqual(args.command, "run")
 
+    def test_defaults_skip_scans_for_actions_with_nothing_to_record(self):
+        parser = configargparse.ArgumentParser(add_help=False)
+        parser.add_argument("--given", default="default")
+        parser.add_argument("--missing")
+        parser.add_argument("--verbose", action="store_true")
+        with mock.patch(
+            "configargparse.already_on_command_line",
+            wraps=configargparse.already_on_command_line,
+        ) as check:
+            parser.parse_args(["--given", "value", "--verbose"], env_vars={})
+        self.assertNotIn("defaults", parser.get_source_to_settings_dict())
+        check.assert_not_called()
+
+    def test_present_option_without_a_value_hides_its_default(self):
+        parser = configargparse.ArgumentParser()
+        parser.add_argument("--output", nargs="?", default="default", const="stdout")
+        parser.add_argument("--mode", default="normal")
+        args = parser.parse_args(["--output"], env_vars={})
+        self.assertEqual(args.output, "stdout")
+        defaults = parser.get_source_to_settings_dict()["defaults"]
+        self.assertEqual(list(defaults), ["--mode"])
+
     def testFormatValuesListsAPositionalDefaultOnlyWhenItWasntGiven(self):
         self.initParser()
         self.add_arg("--genome", default="hg19")
