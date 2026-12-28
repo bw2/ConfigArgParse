@@ -4173,6 +4173,23 @@ class TestCallableDefaultConfigFiles(TestCase):
         self.assertIn("my_loader", help_text)
         self.assertNotIn("<function", help_text)
 
+    def testExpandedHomeIsLiteralInDefaultConfigFilePatterns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp) / "workspace[1]"
+            other = pathlib.Path(tmp) / "workspace1"
+            for directory in (home, other):
+                directory.mkdir()
+                (directory / "01.ini").write_text("genome = first")
+                (directory / "02.ini").write_text("genome = " + directory.name)
+            with mock.patch.dict(
+                os.environ, {"HOME": str(home), "USERPROFILE": str(home)}
+            ):
+                for filename in ("~/02.ini", "~/0[12].ini"):
+                    with self.subTest(filename=filename):
+                        self.initParser(default_config_files=[filename])
+                        self.add_arg("--genome")
+                        self.assertEqual(self.parse("").genome, home.name)
+
     def testPathLikeEntryAccepted(self):
         config_file_path = self.make_temp_file_holding_contents(
             "genome=hg19\n", suffix=".ini"

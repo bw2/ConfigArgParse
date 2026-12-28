@@ -1213,6 +1213,20 @@ _CONFIG_FILE_SOURCE_KEY = "config_file"
 _DEFAULTS_SOURCE_KEY = "defaults"
 
 
+def _expand_user_in_glob(pattern):
+    """Expand a leading tilde without treating the home directory as a glob."""
+    expanded = os.path.expanduser(pattern)
+    if expanded == pattern:
+        return pattern
+    # Only the part typed after ~ or ~user is a pattern. Keep its original
+    # separators, including forward slashes on Windows.
+    normalized = pattern.replace(os.altsep, os.sep) if os.altsep else pattern
+    _, separator, rest = normalized.partition(os.sep)
+    tail_length = len(separator) + len(rest)
+    split = len(expanded) - tail_length
+    return glob.escape(expanded[:split]) + expanded[split:]
+
+
 class ArgumentParser(argparse.ArgumentParser):
     """Drop-in replacement for `argparse.ArgumentParser` that adds support for
     environment variables and ``.ini`` or ``.yaml-style`` config files.
@@ -2997,7 +3011,9 @@ class ArgumentParser(argparse.ArgumentParser):
                     # behavior.
                     # sorted, since glob lists files in whatever order the
                     # filesystem does, and later files take precedence
-                    for f in sorted(glob.glob(os.path.expanduser(os.fsdecode(entry)))):
+                    for f in sorted(
+                        glob.glob(_expand_user_in_glob(os.fsdecode(entry)))
+                    ):
                         config_files.append((self._config_file_open_func(f), f))
                 else:
                     # Callable entry (validation in __init__ guarantees this).
