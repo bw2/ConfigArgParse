@@ -7,7 +7,6 @@ A drop-in replacement for `argparse` that allows options to also be set via conf
 import argparse
 import ast
 import configparser
-import copy
 import enum
 import functools
 import json
@@ -3056,10 +3055,23 @@ class ArgumentParser(argparse.ArgumentParser):
                     allow_abbrev=self.allow_abbrev,
                 )
 
-                # a copy, since _add_action() makes the parser it's added to the
-                # action's container, which conflict_handler='resolve' later
-                # removes it from
-                arg_parser._add_action(copy.copy(action))
+                # Collect every occurrence with action="append" rather than
+                # copying the action itself (which is action="store"): with
+                # `-c first.ini -c second.ini` the store action keeps only
+                # the last path, so the first file would silently never be
+                # read. The default is handled below, since a value given on
+                # the command line replaces the action's default instead of
+                # being read in addition to it.
+                arg_parser.add_argument(
+                    *action.option_strings,
+                    action="append",
+                    dest=action.dest,
+                    type=action.type,
+                    nargs=action.nargs,
+                    const=action.const,
+                    choices=action.choices,
+                    default=None,
+                )
                 # it also needs this parser's other options, taking the same
                 # number of values, so that it splits a bundle of short flags
                 # such as '-vc path', and resolves an option whose name is a
@@ -3101,24 +3113,40 @@ class ArgumentParser(argparse.ArgumentParser):
                 # The real parse that follows reports the error itself.
                 if parsed is None:
                     continue
-                user_config_file = getattr(parsed[0], action.dest, None)
+                occurrences = getattr(parsed[0], action.dest, None)
+                if occurrences is None:
+                    # not given on the command line (or via an env var, which
+                    # is inserted into the args before this runs), so the
+                    # action's default, if any, names the config file
+                    if not action.default or action.default is argparse.SUPPRESS:
+                        continue
+                    occurrences = [action.default]
 
-                if not user_config_file:
-                    continue
+                # Each occurrence is one path, or a list of paths when the
+                # arg takes several values (nargs="+" and the like). Files
+                # are appended in command-line order; the caller reads them
+                # in reverse, so a later file's settings win over an earlier
+                # file's, as with default_config_files.
+                user_config_files = []
+                for occurrence in occurrences:
+                    if isinstance(occurrence, (list, tuple)):
+                        user_config_files.extend(occurrence)
+                    elif occurrence:
+                        user_config_files.append(occurrence)
 
-                # open user-provided config file
-                user_config_file = os.path.expanduser(user_config_file)
-                try:
-                    stream = self._config_file_open_func(user_config_file)
-                except Exception as e:
-                    self._report_error(
-                        "Unable to open config file: %s. Error: %s"
-                        % (user_config_file, str(e))
-                    )
-                    # in case exit() was overridden and returned
-                    continue
+                for user_config_file in user_config_files:
+                    user_config_file = os.path.expanduser(user_config_file)
+                    try:
+                        stream = self._config_file_open_func(user_config_file)
+                    except Exception as e:
+                        self._report_error(
+                            "Unable to open config file: %s. Error: %s"
+                            % (user_config_file, str(e))
+                        )
+                        # in case exit() was overridden and returned
+                        continue
 
-                config_files.append((stream, user_config_file))
+                    config_files.append((stream, user_config_file))
 
             return config_files
         except BaseException:
